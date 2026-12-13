@@ -121,6 +121,14 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
 @keyframes drift{to{transform:translate(var(--dx,0),var(--fall,112vh)) rotate(360deg)}}
 #music{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);right:12px;z-index:10;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.2);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font-size:22px;line-height:1;padding:0}
 #music:active{transform:scale(.92)}
+.addrow{display:flex;gap:8px;margin:10px 0 6px}
+.addrow input{flex:1;min-width:0}
+#newName{letter-spacing:normal!important;text-transform:none!important;font-size:16px;font-weight:600;text-align:left;padding:12px 14px}
+.mini{border:0;background:transparent;color:var(--mute);font:inherit;font-weight:800;font-size:15px;line-height:1;padding:2px 4px;cursor:pointer;border-radius:8px}
+.mini:hover{background:var(--bg);color:var(--acc)}
+.mini.del{font-size:18px}
+.rename{width:96px;letter-spacing:normal!important;text-transform:none!important;font-size:15px!important;font-weight:700;text-align:left!important;padding:4px 8px!important;border-radius:10px!important}
+.chip{padding:4px 6px 4px 4px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}#snow,#dots{display:none}}
 </style>
 </head>
@@ -174,8 +182,13 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
     <div id="org" class="hide">
       <div class="card">
         <div class="title">Участники</div>
+        <div class="note" style="margin:6px 0 10px">Тестовый режим. Добавь своих друзей, переименуй или убери. Список хранится в этом браузере.</div>
         <div class="names" id="names"></div>
-        <label class="row"><input type="checkbox" id="emil"> Добавить Эмиля</label>
+        <div class="addrow">
+          <input type="text" id="newName" maxlength="24" placeholder="Имя друга" autocomplete="off" autocapitalize="words" spellcheck="false">
+          <button class="btn sm" id="addName" type="button">Добавить</button>
+        </div>
+        <div class="err" id="nameErr"></div>
         <button class="btn" id="draw" type="button">Провести жеребьёвку</button>
         <p class="note" style="margin-bottom:0">Ты увидишь только коды. Кто кому дарит, на экране не показывается.</p>
       </div>
@@ -194,14 +207,29 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
 </main>
 <script>
 (function(){
-  var ALL=['Артем','Арина','Макс','Рузаль','Элина','Эмиль'];
-  var HUE=[4,330,200,150,28,265];
+  var DEFAULT_ALL=['Артем','Арина','Макс','Рузаль','Элина','Эмиль'];
+  var MAXN=36, LSKEY='santa_roster_v1';
+  var ALL=DEFAULT_ALL.slice();
   var A='0123456789abcdefghijklmnopqrstuvwxyz';
   var last=null;
   function $(id){return document.getElementById(id)}
   function rnd(n){var a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n}
   function m(x){return ((x%36)+36)%36}
-  function avatar(i){var s=document.createElement('span');s.className='av';s.textContent=ALL[i][0];s.style.background='hsl('+HUE[i]+' 62% 50%)';return s}
+  function hashHue(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0}return h%360}
+  function avatar(i){var nm=ALL[i]||'?',s=document.createElement('span');s.className='av';s.textContent=nm[0];s.style.background='hsl('+hashHue(nm)+' 62% 50%)';return s}
+  function cleanRoster(a){
+    if(!Array.isArray(a))return null;
+    var out=a.filter(function(x){return typeof x==='string'&&x.trim()}).map(function(x){return x.trim().slice(0,24)});
+    return out.length>=2?out:null;
+  }
+  function loadRoster(){
+    try{var raw=localStorage.getItem(LSKEY);if(raw){var r=cleanRoster(JSON.parse(raw));if(r)ALL=r}}catch(e){}
+  }
+  function saveRoster(){try{localStorage.setItem(LSKEY,JSON.stringify(ALL))}catch(e){}}
+  function b64url(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+  function unb64url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');return decodeURIComponent(escape(atob(s)))}
+  function rosterToken(){return b64url(JSON.stringify(ALL))}
+  function parseRosterToken(t){try{return cleanRoster(JSON.parse(unb64url(t)))}catch(e){return null}}
   function encode(g,r){
     var c0=rnd(36),c1=rnd(36),k=m(c0*7+c1*13);
     var c2=m(g+k+5),c3=m(r+k*3+c2*2+7),c4=m(c0+c1*3+c2*5+c3*7+11);
@@ -230,14 +258,50 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
   }
   function renderNames(){
     var box=$('names');box.textContent='';
-    var n=$('emil').checked?6:5;
-    for(var i=0;i<n;i++){
+    ALL.forEach(function(name,i){
       var c=document.createElement('span');c.className='chip';c.style.setProperty('--i',i);
       c.appendChild(avatar(i));
-      c.appendChild(document.createTextNode(ALL[i]));
+      var nm=document.createElement('span');nm.className='nm';nm.textContent=name;c.appendChild(nm);
+      var ed=document.createElement('button');ed.type='button';ed.className='mini';ed.textContent='✎';ed.title='Переименовать';
+      ed.addEventListener('click',function(){startRename(i,c)});
+      var del=document.createElement('button');del.type='button';del.className='mini del';del.textContent='×';del.title='Убрать';
+      del.addEventListener('click',function(){removeName(i)});
+      c.appendChild(ed);c.appendChild(del);
       box.appendChild(c);
-    }
+    });
+    $('nameErr').textContent='';
   }
+  function startRename(i,chip){
+    var nm=chip.querySelector('.nm');if(!nm)return;
+    var inp=document.createElement('input');inp.type='text';inp.className='rename';inp.maxLength=24;inp.value=ALL[i];
+    nm.replaceWith(inp);inp.focus();inp.select();
+    var done=false;
+    function commit(){
+      if(done)return;done=true;
+      var v=(inp.value||'').trim().slice(0,24);
+      if(v&&v!==ALL[i]){
+        var dup=ALL.some(function(x,j){return j!==i&&x.toLowerCase()===v.toLowerCase()});
+        if(!dup){ALL[i]=v;saveRoster()}
+      }
+      renderNames();afterRosterChange();
+    }
+    inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();commit()}else if(e.key==='Escape'){done=true;renderNames()}});
+    inp.addEventListener('blur',commit);
+  }
+  function addName(){
+    var inp=$('newName'),v=(inp.value||'').trim().slice(0,24);
+    $('nameErr').textContent='';
+    if(!v){$('nameErr').textContent='Впиши имя';return}
+    if(ALL.length>=MAXN){$('nameErr').textContent='Максимум '+MAXN+' участников';return}
+    if(ALL.some(function(x){return x.toLowerCase()===v.toLowerCase()})){$('nameErr').textContent='Такое имя уже есть';return}
+    ALL.push(v);saveRoster();inp.value='';renderNames();afterRosterChange();
+  }
+  function removeName(i){
+    $('nameErr').textContent='';
+    if(ALL.length<=2){$('nameErr').textContent='Нужно минимум 2 участника';return}
+    ALL.splice(i,1);saveRoster();renderNames();afterRosterChange();
+  }
+  function afterRosterChange(){$('out').classList.add('hide');last=null;renderPairs()}
   function base(){return location.href.split('#')[0]}
   function copy(text,btn){
     function done(){var t=btn.textContent;btn.textContent='Скопировано ✓';setTimeout(function(){btn.textContent=t},1500)}
@@ -250,7 +314,7 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
     try{navigator.clipboard.writeText(text).then(done,fb)}catch(e){fb()}
   }
   function draw(){
-    var n=$('emil').checked?6:5,ids=[];
+    var n=ALL.length,ids=[];
     for(var i=0;i<n;i++)ids.push(i);
     for(var j=ids.length-1;j>0;j--){var k=rnd(j);var t=ids[j];ids[j]=ids[k];ids[k]=t}
     var pairs=ids.map(function(g,i){return {g:g,r:ids[(i+1)%ids.length]}});
@@ -270,7 +334,7 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
       b1.addEventListener('click',function(){copy(p.code.toUpperCase(),b1)});
       var b2=document.createElement('button');b2.className='btn sm';b2.type='button';b2.textContent='Сообщение';
       b2.addEventListener('click',function(){
-        copy('Тайный Санта 🎁 Привет, '+ALL[p.g]+'! Твой код: '+p.code.toUpperCase()+'. Открой '+base()+'#'+p.code+' (или введи код на странице).',b2);
+        copy('Тайный Санта 🎁 Привет, '+ALL[p.g]+'! Твой код: '+p.code.toUpperCase()+'. Открой '+base()+'#'+p.code+'~'+rosterToken()+' (или введи код на странице).',b2);
       });
       bx.appendChild(b1);bx.appendChild(b2);
       row.appendChild(left);row.appendChild(bx);list.appendChild(row);
@@ -300,7 +364,7 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
     $('who').textContent='Привет, '+ALL[d.g]+'!';
     $('to').textContent=ALL[d.r];
     $('tip').textContent='💡 '+TIPS[rnd(TIPS.length)];
-    var av=$('rvav');av.textContent=ALL[d.r][0];av.style.background='hsl('+HUE[d.r]+' 62% 50%)';
+    var av=$('rvav');av.textContent=ALL[d.r][0];av.style.background='hsl('+hashHue(ALL[d.r])+' 62% 50%)';
     $('rv').classList.add('hide');
     $('reveal').classList.remove('hide','shake');
     $('res').classList.remove('hide');
@@ -316,7 +380,8 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
   }
   $('t1').addEventListener('click',function(){tab(1)});
   $('t2').addEventListener('click',function(){tab(2)});
-  $('emil').addEventListener('change',function(){renderNames();$('out').classList.add('hide');last=null;renderPairs()});
+  $('addName').addEventListener('click',addName);
+  $('newName').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addName()}});
   $('draw').addEventListener('click',draw);
   $('test').addEventListener('change',renderPairs);
   $('go').addEventListener('click',show);
@@ -376,8 +441,15 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
   $('unlock').addEventListener('click',unlock);
   $('pw').addEventListener('keydown',function(e){if(e.key==='Enter')unlock()});
   function fromHash(){
-    var h=(location.hash||'').slice(1).toLowerCase();
-    if(/^[0-9a-z]{5}$/.test(h)){tab(1);$('code').value=h;boxes(5);show()}
+    var raw=(location.hash||'').slice(1);
+    if(!raw)return;
+    var parts=raw.split('~');
+    var code=(parts[0]||'').toLowerCase();
+    if(parts[1]){
+      var r=parseRosterToken(parts[1]);
+      if(r){ALL=r;saveRoster();renderNames()}
+    }
+    if(/^[0-9a-z]{5}$/.test(code)){tab(1);$('code').value=code;boxes(5);show()}
   }
   window.addEventListener('hashchange',fromHash);
   var PH=window.innerHeight;
@@ -575,7 +647,7 @@ input.good{border-color:var(--ok);box-shadow:0 0 0 5px rgba(31,122,77,.18)}
     else if(n===0)txt='🎉 Обмен подарками сегодня!';
     if(txt){el.textContent=txt;el.classList.remove('hide')}
   })();
-  renderNames();fromHash();
+  loadRoster();renderNames();fromHash();
 })();
 </script>
 </body>
